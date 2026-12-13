@@ -63,6 +63,36 @@ def _plot_roc(
     plt.close(fig)
 
 
+def _plot_calibration(
+    calibration_data: dict[str, tuple[np.ndarray, np.ndarray, float]], out_path: Path
+) -> None:
+    fig, ax = plt.subplots(figsize=(6.5, 5.2))
+    for name, (prob_pred, prob_true, ece_val) in calibration_data.items():
+        ax.plot(
+            prob_pred,
+            prob_true,
+            marker="o",
+            linewidth=2.0,
+            label=f"{name} (ECE = {ece_val:.4f})",
+        )
+    ax.plot(
+        [0, 1],
+        [0, 1],
+        linestyle="--",
+        color="#94a3b8",
+        linewidth=1.2,
+        label="Perfectly calibrated",
+    )
+    ax.set_xlabel("Mean Predicted Probability")
+    ax.set_ylabel("Observed 5-Year T2DM Event Rate")
+    ax.set_title("5-Year T2DM Risk Prediction: Calibration Curves (10 Quantile Bins)")
+    ax.legend(loc="upper left")
+    ax.grid(alpha=0.35)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+
+
 def _plot_importance(importance: dict[str, float], best_model: str, out_path: Path) -> None:
     labels = list(importance.keys())[::-1]
     values = [importance[k] for k in labels]
@@ -96,12 +126,13 @@ def run_all(
     best_imputer_name = imputation_scores[0].method
     best_imputed_df = imputed_datasets[best_imputer_name]
 
-    model_scores, roc_data, importance = benchmark_models(
+    model_scores, roc_data, calibration_data, importance = benchmark_models(
         best_imputed_df, n_splits=5, seed=seed
     )
 
     _plot_imputation(imputation_scores, output_dir / "imputation_rmse.png")
     _plot_roc(roc_data, output_dir / "roc_curves.png")
+    _plot_calibration(calibration_data, output_dir / "calibration_curve.png")
     _plot_importance(importance, model_scores[0].model_name, output_dir / "feature_importance.png")
 
     incidence_rate = round(float(cohort[TARGET_COLUMN].mean()), 4)

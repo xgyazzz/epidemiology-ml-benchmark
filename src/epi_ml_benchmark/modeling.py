@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 import pandas as pd
+from sklearn.calibration import calibration_curve
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
@@ -25,9 +26,51 @@ class ModelScore:
     roc_auc: float
     pr_auc: float
     brier_score: float
+    ece: float
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
+
+
+def compute_expected_calibration_error(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    n_bins: int = 10,
+) -> float:
+    """Compute Expected Calibration Error (ECE) over uniform probability bins."""
+    if n_bins <= 0:
+        raise ValueError("n_bins must be a positive integer.")
+
+    y_true_arr = np.asarray(y_true, dtype=float)
+    y_prob_arr = np.asarray(y_prob, dtype=float)
+
+    if y_true_arr.ndim != 1 or y_prob_arr.ndim != 1:
+        raise ValueError("y_true and y_prob must be 1D arrays.")
+    if len(y_true_arr) == 0 or len(y_true_arr) != len(y_prob_arr):
+        raise ValueError("y_true and y_prob must be non-empty and have the same length.")
+    if np.any((y_prob_arr < 0.0) | (y_prob_arr > 1.0)):
+        raise ValueError("y_prob values must lie within [0, 1].")
+
+    bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    n_total = len(y_true_arr)
+
+    for idx in range(n_bins):
+        low, high = bin_edges[idx], bin_edges[idx + 1]
+        if idx == 0:
+            in_bin = (y_prob_arr >= low) & (y_prob_arr <= high)
+        else:
+            in_bin = (y_prob_arr > low) & (y_prob_arr <= high)
+
+        bin_count = int(np.sum(in_bin))
+        if bin_count == 0:
+            continue
+
+        avg_conf = float(np.mean(y_prob_arr[in_bin]))
+        avg_acc = float(np.mean(y_true_arr[in_bin]))
+        ece += (bin_count / n_total) * abs(avg_acc - avg_conf)
+
+    return float(ece)
 
 
 def benchmark_models(
@@ -36,6 +79,7 @@ def benchmark_models(
     seed: int = 42,
 ) -> tuple[
     list[ModelScore],
+    dict[str, tuple[np.ndarray, np.ndarray, float]],
     dict[str, tuple[np.ndarray, np.ndarray, float]],
     dict[str, float],
 ]:
@@ -69,6 +113,7 @@ def benchmark_models(
     skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
     scores: list[ModelScore] = []
     roc_data: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}
+    calibration_data: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}
 
     for name, estimator in models.items():
         oof_probs = np.zeros(len(df), dtype=float)
@@ -79,6 +124,7 @@ def benchmark_models(
         roc_auc = float(roc_auc_score(y_data, oof_probs))
         pr_auc = float(average_precision_score(y_data, oof_probs))
         brier = float(brier_score_loss(y_data, oof_probs))
+        ece = compute_expected_calibration_error(y_data, oof_probs, n_bins=10)
 
         scores.append(
             ModelScore(
@@ -86,10 +132,16 @@ def benchmark_models(
                 roc_auc=round(roc_auc, 4),
                 pr_auc=round(pr_auc, 4),
                 brier_score=round(brier, 4),
+                ece=round(ece, 4),
             )
         )
         fpr, tpr, _ = roc_curve(y_data, oof_probs)
         roc_data[name] = (fpr, tpr, roc_auc)
+
+        prob_true, prob_pred = calibration_curve(
+            y_data, oof_probs, n_bins=10, strategy="quantile"
+        )
+        calibration_data[name] = (prob_pred, prob_true, ece)
 
     scores.sort(key=lambda item: item.roc_auc, reverse=True)
 
@@ -115,4 +167,4 @@ def benchmark_models(
         )
     }
 
-    return scores, roc_data, importance
+    return scores, roc_data, calibration_data, importance

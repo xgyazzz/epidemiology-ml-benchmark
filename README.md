@@ -10,7 +10,7 @@ A reproducible **epidemiology & machine learning benchmark** evaluating missing-
 
 In epidemiological cohort studies, two practical questions frequently arise:
 1. **Missing Data (MAR)**: Health checkup biomarkers (e.g., `HbA1c`, `FPG`, `SBP`, `BMI`) often have Missing-At-Random (MAR) patterns. How much accuracy is gained by multivariate imputation (**MICE / KNN**) compared to naive **Median** imputation?
-2. **Classical Statistics vs. Machine Learning**: On moderate-sized, low-dimensional clinical tables (`n = 2,000`, 10 baseline predictors), do tree-based ML models (**Random Forest**, **HistGradientBoosting**) outperform **Logistic Regression** in discrimination (**ROC-AUC / PR-AUC**) and probability calibration (**Brier Score**)?
+2. **Classical Statistics vs. Machine Learning**: On moderate-sized, low-dimensional clinical tables (`n = 2,000`, 10 baseline predictors), do tree-based ML models (**Random Forest**, **HistGradientBoosting**) outperform **Logistic Regression** in discrimination (**ROC-AUC / PR-AUC**) and probability calibration (**Brier Score / Expected Calibration Error (ECE)**)?
 
 ## Benchmark Results (`n = 2,000`, 15% MAR Missingness, 5-Year Incidence = 11.0%)
 
@@ -26,13 +26,15 @@ In epidemiological cohort studies, two practical questions frequently arise:
 
 ### 2. 5-Year T2DM Risk Prediction (5-Fold Stratified CV on MICE-Imputed Cohort)
 
-| Model | ROC-AUC (↑) | PR-AUC (↑) | Brier Score (↓) |
-| :--- | :---: | :---: | :---: |
-| **Logistic Regression** | **0.8575** | **0.4767** | **0.0739** |
-| Random Forest | 0.8394 | 0.4511 | 0.0763 |
-| HistGradientBoosting | 0.8352 | 0.4280 | 0.0785 |
+| Model | ROC-AUC (↑) | PR-AUC (↑) | Brier Score (↓) | ECE (↓) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Logistic Regression** | **0.8575** | **0.4767** | **0.0739** | **0.0131** |
+| Random Forest | 0.8394 | 0.4511 | 0.0763 | 0.0142 |
+| HistGradientBoosting | 0.8352 | 0.4280 | 0.0785 | 0.0227 |
 
 ![ROC Curves](results/roc_curves.png)
+
+![Calibration Curves](results/calibration_curve.png)
 
 ### 3. Top Predictors (Permutation Importance)
 
@@ -40,7 +42,7 @@ In epidemiological cohort studies, two practical questions frequently arise:
 
 ### Key Epidemiological Takeaways
 - **Multivariate imputation matters**: **MICE** reduced standardized imputation RMSE by **24.5%** compared to Median imputation (`0.7518` vs `0.9964`) by leveraging inter-biomarker correlations (`HbA1c`–`FPG`–`BMI`).
-- **Simple baselines remain strong on low-dimensional cohorts**: Even with nonlinear interaction terms in the data-generating process, regularized **Logistic Regression** achieved the highest ROC-AUC (`0.8575`) and best calibration (`Brier = 0.0739`) at `n = 2,000`, illustrating why classical statistical models remain essential benchmarks in clinical epidemiology.
+- **Simple baselines remain strong on low-dimensional cohorts**: Even with nonlinear interaction terms in the data-generating process, regularized **Logistic Regression** achieved the highest ROC-AUC (`0.8575`) and best probability calibration (`Brier = 0.0739`, `ECE = 0.0131`) at `n = 2,000`, illustrating why classical statistical models remain essential benchmarks in clinical epidemiology.
 
 ## Quick Start
 
