@@ -1,0 +1,73 @@
+{
+  "n_samples": 2000,
+  "missing_rate": 0.15,
+  "t2dm_5yr_incidence": 0.11,
+  "best_imputer": "MICE (Iterative)",
+  "imputation_scores": [
+    {
+      "method": "MICE (Iterative)",
+      "overall_rmse": 0.7518,
+      "overall_mae": 0.5976,
+      "per_column_rmse": {
+        "bmi": 0.7504,
+        "sbp": 0.7994,
+        "hba1c": 0.7087,
+        "fpg": 0.7424
+      }
+    },
+    {
+      "method": "KNN (k=7)",
+      "overall_rmse": 0.8707,
+      "overall_mae": 0.6879,
+      "per_column_rmse": {
+        "bmi": 0.8949,
+        "sbp": 0.8971,
+        "hba1c": 0.8197,
+        "fpg": 0.8661
+      }
+    },
+    {
+      "method": "Median",
+      "overall_rmse": 0.9964,
+      "overall_mae": 0.8014,
+      "per_column_rmse": {
+        "bmi": 0.9652,
+        "sbp": 1.0291,
+        "hba1c": 0.9911,
+        "fpg": 0.9975
+      }
+    }
+  ],
+  "model_scores": [
+    {
+      "model_name": "Logistic Regression",
+      "roc_auc": 0.8575,
+      "pr_auc": 0.4767,
+      "brier_score": 0.0739
+    },
+    {
+      "model_name": "Random Forest",
+      "roc_auc": 0.8394,
+      "pr_auc": 0.4511,
+      "brier_score": 0.0763
+    },
+    {
+      "model_name": "HistGradientBoosting",
+      "roc_auc": 0.8352,
+      "pr_auc": 0.428,
+      "brier_score": 0.0785
+    }
+  ],
+  "feature_importance": {
+    "hba1c": 0.0555,
+    "fpg": 0.0255,
+    "bmi": 0.0219,
+    "exercise_min_week": 0.0099,
+    "sbp": 0.0089,
+    "age": 0.0082,
+    "family_history": 0.0028,
+    "smoking": 0.002,
+    "alcohol_g_day": 0.0012,
+    "sex": 0.0007
+  }
+}
