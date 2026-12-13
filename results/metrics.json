@@ -43,19 +43,22 @@
       "model_name": "Logistic Regression",
       "roc_auc": 0.8575,
       "pr_auc": 0.4767,
-      "brier_score": 0.0739
+      "brier_score": 0.0739,
+      "ece": 0.0131
     },
     {
       "model_name": "Random Forest",
       "roc_auc": 0.8394,
       "pr_auc": 0.4511,
-      "brier_score": 0.0763
+      "brier_score": 0.0763,
+      "ece": 0.0142
     },
     {
       "model_name": "HistGradientBoosting",
       "roc_auc": 0.8352,
       "pr_auc": 0.428,
-      "brier_score": 0.0785
+      "brier_score": 0.0785,
+      "ece": 0.0227
     }
   ],
   "feature_importance": {

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
+import pytest
+
 from epi_ml_benchmark.data import (
     IMPUTE_COLUMNS,
     TARGET_COLUMN,
@@ -11,7 +14,7 @@ from epi_ml_benchmark.data import (
     introduce_mar_missingness,
 )
 from epi_ml_benchmark.imputation import benchmark_imputers
-from epi_ml_benchmark.modeling import benchmark_models
+from epi_ml_benchmark.modeling import benchmark_models, compute_expected_calibration_error
 from epi_ml_benchmark.run_experiment import run_all
 
 
@@ -35,14 +38,41 @@ def test_mice_outperforms_median_on_correlated_biomarkers() -> None:
     assert by_name["MICE (Iterative)"] < by_name["Median"]
 
 
-def test_model_benchmark_produces_valid_auc_and_brier() -> None:
+def test_expected_calibration_error_perfect_and_miscalibrated() -> None:
+    y_true_perfect = np.array([0, 0, 1, 1, 0, 1, 0, 1], dtype=float)
+    y_prob_perfect = np.array([0.0, 0.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.5], dtype=float)
+    assert compute_expected_calibration_error(y_true_perfect, y_prob_perfect, n_bins=5) == 0.0
+
+    y_true_bad = np.array([0, 0, 0, 0, 1], dtype=float)
+    y_prob_bad = np.array([0.9, 0.9, 0.9, 0.9, 0.9], dtype=float)
+    ece_bad = compute_expected_calibration_error(y_true_bad, y_prob_bad, n_bins=10)
+    assert np.isclose(ece_bad, 0.7)
+
+
+def test_expected_calibration_error_input_validation() -> None:
+    with pytest.raises(ValueError, match="n_bins"):
+        compute_expected_calibration_error(np.array([0, 1]), np.array([0.1, 0.9]), n_bins=0)
+
+    with pytest.raises(ValueError, match="same length"):
+        compute_expected_calibration_error(np.array([0, 1]), np.array([0.5]))
+
+    with pytest.raises(ValueError, match="same length"):
+        compute_expected_calibration_error(np.array([]), np.array([]))
+
+    with pytest.raises(ValueError, match=r"\[0, 1\]"):
+        compute_expected_calibration_error(np.array([0, 1]), np.array([-0.1, 0.9]))
+
+
+def test_model_benchmark_produces_valid_auc_brier_and_ece() -> None:
     df = generate_synthetic_cohort(n_samples=500, seed=42)
-    scores, roc_data, importance = benchmark_models(df, n_splits=3, seed=42)
+    scores, roc_data, calibration_data, importance = benchmark_models(df, n_splits=3, seed=42)
 
     assert len(scores) == 3
     assert scores[0].roc_auc > 0.70
     assert 0.0 < scores[0].brier_score < 0.25
+    assert 0.0 <= scores[0].ece < 0.25
     assert len(roc_data) == 3
+    assert len(calibration_data) == 3
     assert "hba1c" in importance
 
 
@@ -52,4 +82,5 @@ def test_end_to_end_experiment_creates_artifacts(tmp_path: Path) -> None:
     assert (tmp_path / "metrics.json").exists()
     assert (tmp_path / "imputation_rmse.png").exists()
     assert (tmp_path / "roc_curves.png").exists()
+    assert (tmp_path / "calibration_curve.png").exists()
     assert (tmp_path / "feature_importance.png").exists()
