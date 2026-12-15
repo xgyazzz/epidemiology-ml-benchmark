@@ -16,7 +16,7 @@
 
 疫学コホート研究の実務では、次の2点が頻繁に課題となります。
 1. **MAR欠損データの補完**: 健診バイオマーカー（`HbA1c`, `FPG`, `SBP`, `BMI` など）には Missing-At-Random（MAR）欠損が生じやすく、単純な **中央値（Median）補完** と比べて多変量補完（**MICE / KNN**）でどの程度精度が改善するのか。
-2. **古典的統計モデル vs. 機械学習モデル**: 中規模・低次元の臨床テーブルデータ（`n = 2,000`、ベースライン説明変数10個）において、決定木系MLモデル（**Random Forest**, **HistGradientBoosting**）は、判別能（**ROC-AUC / PR-AUC**）および確率の較正性能（**Brier Score / Expected Calibration Error (ECE)**）で **ロジスティック回帰（Logistic Regression）** を上回るのか。
+2. **古典的統計モデル vs. 機械学習モデル**: 中規模・低次元の臨床テーブルデータ（`n = 2,000`、ベースライン説明変数10個）において、決定木系MLモデル（**Random Forest**, **HistGradientBoosting**）は、判別能（**ROC-AUC / PR-AUC**）および確率の較正性能（**Brier Score / Expected Calibration Error (ECE) / Calibration Intercept & Slope**）で **ロジスティック回帰（Logistic Regression）** を上回るのか。
 
 ### ベンチマーク結果（`n = 2,000`、MAR欠損率 15%、5年発症率 = 11.0%）
 
@@ -32,11 +32,11 @@
 
 #### 2. 5年T2DM発症リスク予測（MICE補完データに対する5分割層化交差検証）
 
-| モデル | ROC-AUC (↑) | PR-AUC (↑) | Brier Score (↓) | ECE (↓) |
-| :--- | :---: | :---: | :---: | :---: |
-| **Logistic Regression** | **0.8575** | **0.4767** | **0.0739** | **0.0131** |
-| Random Forest | 0.8394 | 0.4511 | 0.0763 | 0.0142 |
-| HistGradientBoosting | 0.8352 | 0.4280 | 0.0785 | 0.0227 |
+| モデル | ROC-AUC (↑) | PR-AUC (↑) | Brier Score (↓) | ECE (↓) | Cal. Intercept (→0) | Cal. Slope (→1) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Logistic Regression** | **0.8575** | **0.4767** | **0.0739** | **0.0131** | -0.0540 | 0.9609 |
+| Random Forest | 0.8394 | 0.4511 | 0.0763 | 0.0142 | **-0.0416** | **0.9784** |
+| HistGradientBoosting | 0.8352 | 0.4280 | 0.0785 | 0.0227 | -0.2842 | 0.7605 |
 
 ![ROC Curves](results/roc_curves.png)
 
@@ -48,7 +48,7 @@
 
 #### 疫学的な考察・ポイント
 - **多変量補完の有効性**: バイオマーカー間の相関（`HbA1c`–`FPG`–`BMI`）を活用することで、**MICE** は中央値補完と比較して標準化RMSEを **24.5%** 低減しました（`0.7518` vs `0.9964`）。
-- **低次元コホートにおける古典的ベースラインの強さ**: データ生成過程に非線形交互作用を含めても、`n = 2,000` の規模では正則化 **ロジスティック回帰** が最高の ROC-AUC（`0.8575`）と最良の確率較正（`Brier = 0.0739`, `ECE = 0.0131`）を達成しました。臨床疫学において古典的統計モデルが依然として不可欠なベースラインであることを示しています。
+- **低次元コホートにおける古典的ベースラインの強さ**: データ生成過程に非線形交互作用を含めても、`n = 2,000` の規模では正則化 **ロジスティック回帰** が最高の ROC-AUC（`0.8575`）と最良の Brier / ECE（`Brier = 0.0739`, `ECE = 0.0131`, `Slope = 0.9609`）を達成しました。一方、`HistGradientBoosting` は `Calibration Slope = 0.7605` とやや過信傾向を示しており、臨床疫学において古典的統計モデルが依然として不可欠なベースラインであることを示しています。
 
 ### クイックスタート
 
@@ -80,7 +80,7 @@ A reproducible **epidemiology & machine learning benchmark** evaluating missing-
 
 In epidemiological cohort studies, two practical questions frequently arise:
 1. **Missing Data (MAR)**: Health checkup biomarkers (e.g., `HbA1c`, `FPG`, `SBP`, `BMI`) often have Missing-At-Random (MAR) patterns. How much accuracy is gained by multivariate imputation (**MICE / KNN**) compared to naive **Median** imputation?
-2. **Classical Statistics vs. Machine Learning**: On moderate-sized, low-dimensional clinical tables (`n = 2,000`, 10 baseline predictors), do tree-based ML models (**Random Forest**, **HistGradientBoosting**) outperform **Logistic Regression** in discrimination (**ROC-AUC / PR-AUC**) and probability calibration (**Brier Score / Expected Calibration Error (ECE)**)?
+2. **Classical Statistics vs. Machine Learning**: On moderate-sized, low-dimensional clinical tables (`n = 2,000`, 10 baseline predictors), do tree-based ML models (**Random Forest**, **HistGradientBoosting**) outperform **Logistic Regression** in discrimination (**ROC-AUC / PR-AUC**) and probability calibration (**Brier Score / Expected Calibration Error (ECE) / Calibration Intercept & Slope**)?
 
 ### Benchmark Results (`n = 2,000`, 15% MAR Missingness, 5-Year Incidence = 11.0%)
 
@@ -96,11 +96,11 @@ In epidemiological cohort studies, two practical questions frequently arise:
 
 #### 2. 5-Year T2DM Risk Prediction (5-Fold Stratified CV on MICE-Imputed Cohort)
 
-| Model | ROC-AUC (↑) | PR-AUC (↑) | Brier Score (↓) | ECE (↓) |
-| :--- | :---: | :---: | :---: | :---: |
-| **Logistic Regression** | **0.8575** | **0.4767** | **0.0739** | **0.0131** |
-| Random Forest | 0.8394 | 0.4511 | 0.0763 | 0.0142 |
-| HistGradientBoosting | 0.8352 | 0.4280 | 0.0785 | 0.0227 |
+| Model | ROC-AUC (↑) | PR-AUC (↑) | Brier Score (↓) | ECE (↓) | Cal. Intercept (→0) | Cal. Slope (→1) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Logistic Regression** | **0.8575** | **0.4767** | **0.0739** | **0.0131** | -0.0540 | 0.9609 |
+| Random Forest | 0.8394 | 0.4511 | 0.0763 | 0.0142 | **-0.0416** | **0.9784** |
+| HistGradientBoosting | 0.8352 | 0.4280 | 0.0785 | 0.0227 | -0.2842 | 0.7605 |
 
 ![ROC Curves](results/roc_curves.png)
 
@@ -112,7 +112,7 @@ In epidemiological cohort studies, two practical questions frequently arise:
 
 #### Key Epidemiological Takeaways
 - **Multivariate imputation matters**: **MICE** reduced standardized imputation RMSE by **24.5%** compared to Median imputation (`0.7518` vs `0.9964`) by leveraging inter-biomarker correlations (`HbA1c`–`FPG`–`BMI`).
-- **Simple baselines remain strong on low-dimensional cohorts**: Even with nonlinear interaction terms in the data-generating process, regularized **Logistic Regression** achieved the highest ROC-AUC (`0.8575`) and best probability calibration (`Brier = 0.0739`, `ECE = 0.0131`) at `n = 2,000`, illustrating why classical statistical models remain essential benchmarks in clinical epidemiology.
+- **Simple baselines remain strong on low-dimensional cohorts**: Even with nonlinear interaction terms in the data-generating process, regularized **Logistic Regression** achieved the highest ROC-AUC (`0.8575`) and best Brier / ECE (`Brier = 0.0739`, `ECE = 0.0131`, `Slope = 0.9609`) at `n = 2,000`, whereas `HistGradientBoosting` showed mild overconfidence (`Calibration Slope = 0.7605`), illustrating why classical statistical models remain essential benchmarks in clinical epidemiology.
 
 ### Quick Start
 

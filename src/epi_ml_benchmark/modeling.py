@@ -27,9 +27,31 @@ class ModelScore:
     pr_auc: float
     brier_score: float
     ece: float
+    calibration_intercept: float
+    calibration_slope: float
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
+
+
+def _validate_calibration_inputs(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Validate 1D binary targets and predicted probabilities in [0, 1]."""
+    y_true_arr = np.asarray(y_true, dtype=float)
+    y_prob_arr = np.asarray(y_prob, dtype=float)
+
+    if y_true_arr.ndim != 1 or y_prob_arr.ndim != 1:
+        raise ValueError("y_true and y_prob must be 1D arrays.")
+    if len(y_true_arr) == 0 or len(y_true_arr) != len(y_prob_arr):
+        raise ValueError("y_true and y_prob must be non-empty and have the same length.")
+    if not (np.all(np.isfinite(y_true_arr)) and np.all(np.isfinite(y_prob_arr))):
+        raise ValueError("y_true and y_prob must contain only finite values.")
+    if np.any((y_prob_arr < 0.0) | (y_prob_arr > 1.0)):
+        raise ValueError("y_prob values must lie within [0, 1].")
+
+    return y_true_arr, y_prob_arr
 
 
 def compute_expected_calibration_error(
@@ -41,15 +63,7 @@ def compute_expected_calibration_error(
     if n_bins <= 0:
         raise ValueError("n_bins must be a positive integer.")
 
-    y_true_arr = np.asarray(y_true, dtype=float)
-    y_prob_arr = np.asarray(y_prob, dtype=float)
-
-    if y_true_arr.ndim != 1 or y_prob_arr.ndim != 1:
-        raise ValueError("y_true and y_prob must be 1D arrays.")
-    if len(y_true_arr) == 0 or len(y_true_arr) != len(y_prob_arr):
-        raise ValueError("y_true and y_prob must be non-empty and have the same length.")
-    if np.any((y_prob_arr < 0.0) | (y_prob_arr > 1.0)):
-        raise ValueError("y_prob values must lie within [0, 1].")
+    y_true_arr, y_prob_arr = _validate_calibration_inputs(y_true, y_prob)
 
     bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
     ece = 0.0
@@ -71,6 +85,43 @@ def compute_expected_calibration_error(
         ece += (bin_count / n_total) * abs(avg_acc - avg_conf)
 
     return float(ece)
+
+
+def compute_calibration_slope_intercept(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+) -> tuple[float, float]:
+    """Compute logistic calibration intercept and slope from predicted probabilities.
+
+    Fits logit(P(y=1)) = intercept + slope * logit(y_prob).
+    """
+    y_true_arr, y_prob_arr = _validate_calibration_inputs(y_true, y_prob)
+
+    unique_targets = set(np.unique(y_true_arr).tolist())
+    if unique_targets != {0.0, 1.0}:
+        raise ValueError("y_true must contain both binary classes (0 and 1).")
+
+    clipped = np.clip(y_prob_arr, 1e-15, 1.0 - 1e-15)
+    logit_p = np.log(clipped / (1.0 - clipped))
+    if np.allclose(logit_p, logit_p[0]):
+        raise ValueError("y_prob must have non-zero variance to estimate calibration slope.")
+
+    # Solve exact unpenalized 2-parameter logistic MLE via Newton-Raphson (IRLS)
+    # to avoid scikit-learn version-specific regularization parameter deprecations.
+    design = np.column_stack([np.ones_like(logit_p), logit_p])
+    beta = np.array([0.0, 1.0], dtype=float)
+    for _ in range(50):
+        eta = np.clip(design @ beta, -30.0, 30.0)
+        p_hat = 1.0 / (1.0 + np.exp(-eta))
+        grad = design.T @ (y_true_arr - p_hat)
+        weights = np.maximum(p_hat * (1.0 - p_hat), 1e-12)
+        hessian = (design * weights[:, None]).T @ design + 1e-12 * np.eye(2)
+        step = np.linalg.solve(hessian, grad)
+        beta = beta + step
+        if float(np.max(np.abs(step))) < 1e-10:
+            break
+
+    return float(beta[0]), float(beta[1])
 
 
 def benchmark_models(
@@ -125,6 +176,7 @@ def benchmark_models(
         pr_auc = float(average_precision_score(y_data, oof_probs))
         brier = float(brier_score_loss(y_data, oof_probs))
         ece = compute_expected_calibration_error(y_data, oof_probs, n_bins=10)
+        cal_intercept, cal_slope = compute_calibration_slope_intercept(y_data, oof_probs)
 
         scores.append(
             ModelScore(
@@ -133,6 +185,8 @@ def benchmark_models(
                 pr_auc=round(pr_auc, 4),
                 brier_score=round(brier, 4),
                 ece=round(ece, 4),
+                calibration_intercept=round(cal_intercept, 4),
+                calibration_slope=round(cal_slope, 4),
             )
         )
         fpr, tpr, _ = roc_curve(y_data, oof_probs)
