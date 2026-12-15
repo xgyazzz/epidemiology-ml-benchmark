@@ -14,7 +14,11 @@ from epi_ml_benchmark.data import (
     introduce_mar_missingness,
 )
 from epi_ml_benchmark.imputation import benchmark_imputers
-from epi_ml_benchmark.modeling import benchmark_models, compute_expected_calibration_error
+from epi_ml_benchmark.modeling import (
+    benchmark_models,
+    compute_calibration_slope_intercept,
+    compute_expected_calibration_error,
+)
 from epi_ml_benchmark.run_experiment import run_all
 
 
@@ -63,6 +67,41 @@ def test_expected_calibration_error_input_validation() -> None:
         compute_expected_calibration_error(np.array([0, 1]), np.array([-0.1, 0.9]))
 
 
+def test_calibration_slope_intercept_ideal_and_miscalibrated() -> None:
+    rng = np.random.default_rng(123)
+    logits = rng.normal(0.0, 1.2, size=4000)
+    p_true = 1.0 / (1.0 + np.exp(-logits))
+    y_true = rng.binomial(1, p_true)
+
+    intercept, slope = compute_calibration_slope_intercept(y_true, p_true)
+    assert abs(intercept) < 0.15
+    assert 0.85 < slope < 1.15
+
+    # Overconfident predictions (predicted logits scaled by 2x -> true calibration slope ~ 0.5)
+    p_overconf = 1.0 / (1.0 + np.exp(-2.0 * logits))
+    _, slope_overconf = compute_calibration_slope_intercept(y_true, p_overconf)
+    assert 0.40 < slope_overconf < 0.65
+
+    # Systematic overprediction (predicted logits shifted +1.0 -> negative intercept ~ -1.0)
+    p_overpred = 1.0 / (1.0 + np.exp(-(logits + 1.0)))
+    intercept_overpred, _ = compute_calibration_slope_intercept(y_true, p_overpred)
+    assert intercept_overpred < -0.75
+
+
+def test_calibration_slope_intercept_input_validation() -> None:
+    with pytest.raises(ValueError, match="both binary classes"):
+        compute_calibration_slope_intercept(np.array([0, 0, 0]), np.array([0.1, 0.2, 0.3]))
+
+    with pytest.raises(ValueError, match="non-zero variance"):
+        compute_calibration_slope_intercept(np.array([0, 1, 0]), np.array([0.5, 0.5, 0.5]))
+
+    with pytest.raises(ValueError, match="finite"):
+        compute_calibration_slope_intercept(np.array([0, 1]), np.array([np.nan, 0.5]))
+
+    with pytest.raises(ValueError, match=r"\[0, 1\]"):
+        compute_calibration_slope_intercept(np.array([0, 1]), np.array([-0.1, 0.9]))
+
+
 def test_model_benchmark_produces_valid_auc_brier_and_ece() -> None:
     df = generate_synthetic_cohort(n_samples=500, seed=42)
     scores, roc_data, calibration_data, importance = benchmark_models(df, n_splits=3, seed=42)
@@ -71,6 +110,8 @@ def test_model_benchmark_produces_valid_auc_brier_and_ece() -> None:
     assert scores[0].roc_auc > 0.70
     assert 0.0 < scores[0].brier_score < 0.25
     assert 0.0 <= scores[0].ece < 0.25
+    assert abs(scores[0].calibration_intercept) < 0.5
+    assert 0.5 < scores[0].calibration_slope < 1.5
     assert len(roc_data) == 3
     assert len(calibration_data) == 3
     assert "hba1c" in importance
