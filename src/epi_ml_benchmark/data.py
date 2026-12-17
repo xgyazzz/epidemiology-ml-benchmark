@@ -27,6 +27,9 @@ IMPUTE_COLUMNS = ["bmi", "sbp", "hba1c", "fpg"]
 
 def generate_synthetic_cohort(n_samples: int = 2000, seed: int = 42) -> pd.DataFrame:
     """Generate a synthetic prospective cohort dataset for 5-year T2DM incidence."""
+    if isinstance(n_samples, bool) or not isinstance(n_samples, int | np.integer) or n_samples <= 0:
+        raise ValueError("n_samples must be a positive integer.")
+
     rng = np.random.default_rng(seed)
 
     age = np.clip(rng.normal(54.0, 10.5, n_samples), 35.0, 74.0)
@@ -124,12 +127,34 @@ def introduce_mar_missingness(
     Missingness probability depends on observed baseline demographics (age, sex),
     mimicking real-world health checkup non-response patterns.
     """
+    if df.empty:
+        raise ValueError("df must not be empty.")
+    required_cols = {"age", "sex", *IMPUTE_COLUMNS}
+    missing_cols = sorted(required_cols - set(df.columns))
+    if missing_cols:
+        raise ValueError(f"df is missing required columns: {', '.join(missing_cols)}")
+    if not np.isfinite(missing_rate) or missing_rate < 0.0 or missing_rate > 1.0:
+        raise ValueError("missing_rate must be between 0.0 and 1.0.")
+
     rng = np.random.default_rng(seed)
     masked = df.copy()
     mask_flags = pd.DataFrame(False, index=df.index, columns=IMPUTE_COLUMNS)
 
+    if missing_rate == 0.0:
+        return masked, mask_flags
+
+    if missing_rate == 1.0:
+        for col in IMPUTE_COLUMNS:
+            masked[col] = np.nan
+            mask_flags[col] = True
+        return masked, mask_flags
+
     # Younger participants are slightly more likely to skip optional lab measurements
-    age_z = (df["age"].to_numpy() - df["age"].mean()) / df["age"].std()
+    age_std = float(df["age"].std()) if len(df) > 1 else 0.0
+    if not np.isfinite(age_std) or age_std == 0.0:
+        age_z = np.zeros(len(df), dtype=float)
+    else:
+        age_z = (df["age"].to_numpy() - df["age"].mean()) / age_std
     weights = 1.0 / (1.0 + np.exp(0.6 * age_z - 0.2 * df["sex"].to_numpy()))
     weights = weights / weights.mean()
 

@@ -34,6 +34,11 @@ def benchmark_imputers(
     seed: int = 42,
 ) -> tuple[list[ImputationScore], dict[str, pd.DataFrame]]:
     """Evaluate Median, KNN, and MICE (IterativeImputer) on MAR-masked clinical columns."""
+    if not any(bool(mask_flags[col].any()) for col in IMPUTE_COLUMNS):
+        raise ValueError(
+            "mask_flags must contain at least one missing entry to evaluate imputation."
+        )
+
     scaler = StandardScaler()
     true_features = true_df[FEATURE_COLUMNS].copy()
     masked_features = masked_df[FEATURE_COLUMNS].copy()
@@ -84,6 +89,9 @@ def benchmark_imputers(
 
         for col in IMPUTE_COLUMNS:
             idx = mask_flags[col].to_numpy()
+            if not np.any(idx):
+                per_col_rmse[col] = 0.0
+                continue
             y_true_col = true_scaled.loc[idx, col].to_numpy()
             y_pred_col = imputed_scaled.loc[idx, col].to_numpy()
             per_col_rmse[col] = round(float(root_mean_squared_error(y_true_col, y_pred_col)), 4)
