@@ -125,3 +125,61 @@ def test_end_to_end_experiment_creates_artifacts(tmp_path: Path) -> None:
     assert (tmp_path / "roc_curves.png").exists()
     assert (tmp_path / "calibration_curve.png").exists()
     assert (tmp_path / "feature_importance.png").exists()
+
+
+def test_cohort_and_missingness_input_validation_and_edge_cases() -> None:
+    with pytest.raises(ValueError, match="positive integer"):
+        generate_synthetic_cohort(n_samples=0)
+
+    with pytest.raises(ValueError, match="positive integer"):
+        generate_synthetic_cohort(n_samples=True)
+
+    df = generate_synthetic_cohort(n_samples=20, seed=7)
+
+    with pytest.raises(ValueError, match="not be empty"):
+        introduce_mar_missingness(df.iloc[0:0], missing_rate=0.15)
+
+    with pytest.raises(ValueError, match="required columns"):
+        introduce_mar_missingness(df.drop(columns=["hba1c"]), missing_rate=0.15)
+
+    with pytest.raises(ValueError, match="between 0.0 and 1.0"):
+        introduce_mar_missingness(df, missing_rate=-0.05)
+
+    with pytest.raises(ValueError, match="between 0.0 and 1.0"):
+        introduce_mar_missingness(df, missing_rate=1.2)
+
+    zero_masked, zero_flags = introduce_mar_missingness(df, missing_rate=0.0, seed=7)
+    assert int(zero_flags.to_numpy().sum()) == 0
+    assert int(zero_masked[IMPUTE_COLUMNS].isna().to_numpy().sum()) == 0
+
+    full_masked, full_flags = introduce_mar_missingness(df, missing_rate=1.0, seed=7)
+    assert bool(full_flags.to_numpy().all())
+    assert bool(full_masked[IMPUTE_COLUMNS].isna().to_numpy().all())
+
+    const_age_df = df.copy()
+    const_age_df["age"] = 50.0
+    const_masked, const_flags = introduce_mar_missingness(const_age_df, missing_rate=0.3, seed=7)
+    assert int(const_flags.to_numpy().sum()) > 0
+    assert int(const_masked[IMPUTE_COLUMNS].isna().to_numpy().sum()) == int(
+        const_flags.to_numpy().sum()
+    )
+
+
+def test_benchmark_imputers_edge_cases() -> None:
+    df = generate_synthetic_cohort(n_samples=120, seed=42)
+    _, zero_flags = introduce_mar_missingness(df, missing_rate=0.0, seed=42)
+
+    with pytest.raises(ValueError, match="at least one missing entry"):
+        benchmark_imputers(df, df, zero_flags, seed=42)
+
+    # Single column masked while other IMPUTE_COLUMNS have zero missing entries
+    single_col_masked = df.copy()
+    single_col_flags = zero_flags.copy()
+    single_col_flags.iloc[:15, single_col_flags.columns.get_loc("hba1c")] = True
+    single_col_masked.loc[single_col_flags["hba1c"], "hba1c"] = np.nan
+
+    scores, _ = benchmark_imputers(df, single_col_masked, single_col_flags, seed=42)
+    assert len(scores) == 3
+    for score in scores:
+        assert score.per_column_rmse["bmi"] == 0.0
+        assert score.per_column_rmse["hba1c"] > 0.0
