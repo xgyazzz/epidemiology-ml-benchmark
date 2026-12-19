@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+from dataclasses import fields
 from pathlib import Path
 
 import matplotlib
@@ -13,12 +15,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from epi_ml_benchmark.data import (
+    IMPUTE_COLUMNS,
     TARGET_COLUMN,
     generate_synthetic_cohort,
     introduce_mar_missingness,
 )
 from epi_ml_benchmark.imputation import ImputationScore, benchmark_imputers
-from epi_ml_benchmark.modeling import benchmark_models
+from epi_ml_benchmark.modeling import ModelScore, benchmark_models
 
 
 def _plot_imputation(scores: list[ImputationScore], out_path: Path) -> None:
@@ -107,11 +110,50 @@ def _plot_importance(importance: dict[str, float], best_model: str, out_path: Pa
     plt.close(fig)
 
 
+def _write_csv_rows(
+    rows: list[dict[str, object]],
+    fieldnames: list[str],
+    out_path: Path,
+) -> Path:
+    """Write tabular benchmark rows to a UTF-8 CSV file with an explicit header."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    return out_path
+
+
+def write_imputation_scores_csv(scores: list[ImputationScore], out_path: Path) -> Path:
+    """Export imputation benchmark metrics with flattened per-column RMSE columns."""
+    per_col_fields = [f"{col}_rmse" for col in IMPUTE_COLUMNS]
+    fieldnames = ["method", "overall_rmse", "overall_mae", *per_col_fields]
+    rows: list[dict[str, object]] = []
+    for score in scores:
+        row: dict[str, object] = {
+            "method": score.method,
+            "overall_rmse": score.overall_rmse,
+            "overall_mae": score.overall_mae,
+        }
+        for col in IMPUTE_COLUMNS:
+            row[f"{col}_rmse"] = score.per_column_rmse.get(col, "")
+        rows.append(row)
+    return _write_csv_rows(rows, fieldnames, out_path)
+
+
+def write_model_scores_csv(scores: list[ModelScore], out_path: Path) -> Path:
+    """Export cross-validated model discrimination and calibration metrics to CSV."""
+    fieldnames = [field.name for field in fields(ModelScore)]
+    rows = [score.to_dict() for score in scores]
+    return _write_csv_rows(rows, fieldnames, out_path)
+
+
 def run_all(
     output_dir: Path,
     n_samples: int = 2000,
     missing_rate: float = 0.15,
     seed: int = 42,
+    export_csv: bool = True,
 ) -> dict[str, object]:
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -134,6 +176,10 @@ def run_all(
     _plot_roc(roc_data, output_dir / "roc_curves.png")
     _plot_calibration(calibration_data, output_dir / "calibration_curve.png")
     _plot_importance(importance, model_scores[0].model_name, output_dir / "feature_importance.png")
+
+    if export_csv:
+        write_imputation_scores_csv(imputation_scores, output_dir / "imputation_scores.csv")
+        write_model_scores_csv(model_scores, output_dir / "model_scores.csv")
 
     incidence_rate = round(float(cohort[TARGET_COLUMN].mean()), 4)
     payload: dict[str, object] = {
@@ -160,6 +206,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--n-samples", type=int, default=2000)
     parser.add_argument("--missing-rate", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--no-csv",
+        action="store_true",
+        help="Skip writing imputation_scores.csv and model_scores.csv.",
+    )
     return parser
 
 
@@ -170,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
         n_samples=args.n_samples,
         missing_rate=args.missing_rate,
         seed=args.seed,
+        export_csv=not args.no_csv,
     )
     print(json.dumps(payload, indent=2))
     return 0

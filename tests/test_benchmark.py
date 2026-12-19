@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 
 import numpy as np
@@ -13,13 +14,19 @@ from epi_ml_benchmark.data import (
     generate_synthetic_cohort,
     introduce_mar_missingness,
 )
-from epi_ml_benchmark.imputation import benchmark_imputers
+from epi_ml_benchmark.imputation import ImputationScore, benchmark_imputers
 from epi_ml_benchmark.modeling import (
+    ModelScore,
     benchmark_models,
     compute_calibration_slope_intercept,
     compute_expected_calibration_error,
 )
-from epi_ml_benchmark.run_experiment import run_all
+from epi_ml_benchmark.run_experiment import (
+    main,
+    run_all,
+    write_imputation_scores_csv,
+    write_model_scores_csv,
+)
 
 
 def test_synthetic_cohort_and_mar_missingness() -> None:
@@ -121,10 +128,20 @@ def test_end_to_end_experiment_creates_artifacts(tmp_path: Path) -> None:
     payload = run_all(output_dir=tmp_path, n_samples=400, missing_rate=0.15, seed=42)
     assert payload["n_samples"] == 400
     assert (tmp_path / "metrics.json").exists()
+    assert (tmp_path / "imputation_scores.csv").exists()
+    assert (tmp_path / "model_scores.csv").exists()
     assert (tmp_path / "imputation_rmse.png").exists()
     assert (tmp_path / "roc_curves.png").exists()
     assert (tmp_path / "calibration_curve.png").exists()
     assert (tmp_path / "feature_importance.png").exists()
+
+    with (tmp_path / "imputation_scores.csv").open(encoding="utf-8", newline="") as handle:
+        imp_rows = list(csv.DictReader(handle))
+    assert len(imp_rows) == 3
+
+    with (tmp_path / "model_scores.csv").open(encoding="utf-8", newline="") as handle:
+        model_rows = list(csv.DictReader(handle))
+    assert len(model_rows) == 3
 
 
 def test_cohort_and_missingness_input_validation_and_edge_cases() -> None:
@@ -183,3 +200,91 @@ def test_benchmark_imputers_edge_cases() -> None:
     for score in scores:
         assert score.per_column_rmse["bmi"] == 0.0
         assert score.per_column_rmse["hba1c"] > 0.0
+
+
+def test_write_benchmark_csv_exports(tmp_path: Path) -> None:
+    imp_scores = [
+        ImputationScore(
+            method="MICE (Iterative)",
+            overall_rmse=0.7518,
+            overall_mae=0.5976,
+            per_column_rmse={"bmi": 0.7504, "sbp": 0.7994, "hba1c": 0.7087, "fpg": 0.7424},
+        ),
+        ImputationScore(
+            method="Median",
+            overall_rmse=0.9964,
+            overall_mae=0.8014,
+            per_column_rmse={"bmi": 0.9652, "sbp": 1.0291},
+        ),
+    ]
+    imp_csv = write_imputation_scores_csv(imp_scores, tmp_path / "nested" / "imputation_scores.csv")
+    with imp_csv.open(encoding="utf-8", newline="") as handle:
+        imp_reader = csv.DictReader(handle)
+        assert imp_reader.fieldnames == [
+            "method",
+            "overall_rmse",
+            "overall_mae",
+            "bmi_rmse",
+            "sbp_rmse",
+            "hba1c_rmse",
+            "fpg_rmse",
+        ]
+        imp_rows = list(imp_reader)
+    assert len(imp_rows) == 2
+    assert imp_rows[0]["method"] == "MICE (Iterative)"
+    assert imp_rows[0]["hba1c_rmse"] == "0.7087"
+    assert imp_rows[1]["fpg_rmse"] == ""
+
+    model_scores = [
+        ModelScore(
+            model_name="Logistic Regression",
+            roc_auc=0.8575,
+            pr_auc=0.4767,
+            brier_score=0.0739,
+            ece=0.0131,
+            calibration_intercept=-0.054,
+            calibration_slope=0.9609,
+        )
+    ]
+    model_csv = write_model_scores_csv(model_scores, tmp_path / "model_scores.csv")
+    with model_csv.open(encoding="utf-8", newline="") as handle:
+        model_reader = csv.DictReader(handle)
+        assert model_reader.fieldnames == [
+            "model_name",
+            "roc_auc",
+            "pr_auc",
+            "brier_score",
+            "ece",
+            "calibration_intercept",
+            "calibration_slope",
+        ]
+        model_rows = list(model_reader)
+    assert len(model_rows) == 1
+    assert model_rows[0]["model_name"] == "Logistic Regression"
+    assert model_rows[0]["roc_auc"] == "0.8575"
+
+    empty_csv = write_model_scores_csv([], tmp_path / "empty_model_scores.csv")
+    with empty_csv.open(encoding="utf-8", newline="") as handle:
+        empty_reader = csv.DictReader(handle)
+        assert empty_reader.fieldnames == model_reader.fieldnames
+        assert list(empty_reader) == []
+
+
+def test_cli_no_csv_flag(tmp_path: Path) -> None:
+    exit_code = main(
+        [
+            "--output-dir",
+            str(tmp_path),
+            "--n-samples",
+            "120",
+            "--missing-rate",
+            "0.2",
+            "--seed",
+            "42",
+            "--no-csv",
+        ]
+    )
+    assert exit_code == 0
+    assert (tmp_path / "metrics.json").exists()
+    assert not (tmp_path / "imputation_scores.csv").exists()
+    assert not (tmp_path / "model_scores.csv").exists()
