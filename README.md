@@ -59,6 +59,8 @@ pytest -v
 epi-benchmark --output-dir results --n-samples 2000 --missing-rate 0.15 --seed 42
 ```
 
+実行すると、`results/` 配下に4種類の可視化PNG画像、`metrics.json`、および集計表CSV（`imputation_scores.csv` / `model_scores.csv`）が出力されます（CSV出力を省く場合は `--no-csv` を指定してください）。
+
 #### Docker で実行
 ```bash
 docker build -t epidemiology-ml-benchmark .
@@ -122,6 +124,8 @@ pip install -e ".[dev]"
 pytest -v
 epi-benchmark --output-dir results --n-samples 2000 --missing-rate 0.15 --seed 42
 ```
+
+This generates four diagnostic PNG plots, `metrics.json`, and summary CSV tables (`imputation_scores.csv`, `model_scores.csv`) in the output directory (pass `--no-csv` to skip CSV export).
 
 #### Docker
 ```bash
