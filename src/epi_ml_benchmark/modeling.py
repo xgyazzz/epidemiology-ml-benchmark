@@ -27,6 +27,7 @@ class ModelScore:
     pr_auc: float
     brier_score: float
     ece: float
+    mce: float
     calibration_intercept: float
     calibration_slope: float
 
@@ -54,22 +55,22 @@ def _validate_calibration_inputs(
     return y_true_arr, y_prob_arr
 
 
-def compute_expected_calibration_error(
+def _compute_calibration_bin_errors(
     y_true: np.ndarray,
     y_prob: np.ndarray,
     n_bins: int = 10,
-) -> float:
-    """Compute Expected Calibration Error (ECE) over uniform probability bins."""
-    if n_bins <= 0:
+) -> tuple[list[tuple[int, float]], int]:
+    """Compute per-bin sample counts and absolute calibration gaps."""
+    if isinstance(n_bins, bool) or not isinstance(n_bins, int | np.integer) or n_bins <= 0:
         raise ValueError("n_bins must be a positive integer.")
 
     y_true_arr, y_prob_arr = _validate_calibration_inputs(y_true, y_prob)
 
-    bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
-    ece = 0.0
-    n_total = len(y_true_arr)
+    n_bins_int = int(n_bins)
+    bin_edges = np.linspace(0.0, 1.0, n_bins_int + 1)
+    bin_errors: list[tuple[int, float]] = []
 
-    for idx in range(n_bins):
+    for idx in range(n_bins_int):
         low, high = bin_edges[idx], bin_edges[idx + 1]
         if idx == 0:
             in_bin = (y_prob_arr >= low) & (y_prob_arr <= high)
@@ -82,9 +83,30 @@ def compute_expected_calibration_error(
 
         avg_conf = float(np.mean(y_prob_arr[in_bin]))
         avg_acc = float(np.mean(y_true_arr[in_bin]))
-        ece += (bin_count / n_total) * abs(avg_acc - avg_conf)
+        bin_errors.append((bin_count, abs(avg_acc - avg_conf)))
 
+    return bin_errors, len(y_true_arr)
+
+
+def compute_expected_calibration_error(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    n_bins: int = 10,
+) -> float:
+    """Compute Expected Calibration Error (ECE) over uniform probability bins."""
+    bin_errors, n_total = _compute_calibration_bin_errors(y_true, y_prob, n_bins=n_bins)
+    ece = sum((bin_count / n_total) * gap for bin_count, gap in bin_errors)
     return float(ece)
+
+
+def compute_maximum_calibration_error(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    n_bins: int = 10,
+) -> float:
+    """Compute Maximum Calibration Error (MCE) across non-empty probability bins."""
+    bin_errors, _ = _compute_calibration_bin_errors(y_true, y_prob, n_bins=n_bins)
+    return float(max((gap for _, gap in bin_errors), default=0.0))
 
 
 def compute_calibration_slope_intercept(
@@ -176,6 +198,7 @@ def benchmark_models(
         pr_auc = float(average_precision_score(y_data, oof_probs))
         brier = float(brier_score_loss(y_data, oof_probs))
         ece = compute_expected_calibration_error(y_data, oof_probs, n_bins=10)
+        mce = compute_maximum_calibration_error(y_data, oof_probs, n_bins=10)
         cal_intercept, cal_slope = compute_calibration_slope_intercept(y_data, oof_probs)
 
         scores.append(
@@ -185,6 +208,7 @@ def benchmark_models(
                 pr_auc=round(pr_auc, 4),
                 brier_score=round(brier, 4),
                 ece=round(ece, 4),
+                mce=round(mce, 4),
                 calibration_intercept=round(cal_intercept, 4),
                 calibration_slope=round(cal_slope, 4),
             )

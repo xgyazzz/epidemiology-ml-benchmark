@@ -45,6 +45,7 @@
       "pr_auc": 0.4767,
       "brier_score": 0.0739,
       "ece": 0.0131,
+      "mce": 0.6031,
       "calibration_intercept": -0.054,
       "calibration_slope": 0.9609
     },
@@ -54,6 +55,7 @@
       "pr_auc": 0.4511,
       "brier_score": 0.0763,
       "ece": 0.0142,
+      "mce": 0.1749,
       "calibration_intercept": -0.0416,
       "calibration_slope": 0.9784
     },
@@ -63,6 +65,7 @@
       "pr_auc": 0.428,
       "brier_score": 0.0785,
       "ece": 0.0227,
+      "mce": 0.9043,
       "calibration_intercept": -0.2842,
       "calibration_slope": 0.7605
     }
