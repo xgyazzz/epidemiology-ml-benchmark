@@ -20,6 +20,7 @@ from epi_ml_benchmark.modeling import (
     benchmark_models,
     compute_calibration_slope_intercept,
     compute_expected_calibration_error,
+    compute_maximum_calibration_error,
 )
 from epi_ml_benchmark.run_experiment import (
     main,
@@ -58,6 +59,30 @@ def test_expected_calibration_error_perfect_and_miscalibrated() -> None:
     y_prob_bad = np.array([0.9, 0.9, 0.9, 0.9, 0.9], dtype=float)
     ece_bad = compute_expected_calibration_error(y_true_bad, y_prob_bad, n_bins=10)
     assert np.isclose(ece_bad, 0.7)
+
+
+def test_maximum_calibration_error_and_input_validation() -> None:
+    y_true_perfect = np.array([0, 0, 1, 1, 0, 1, 0, 1], dtype=float)
+    y_prob_perfect = np.array([0.0, 0.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.5], dtype=float)
+    assert compute_maximum_calibration_error(y_true_perfect, y_prob_perfect, n_bins=5) == 0.0
+
+    # 8 well-calibrated samples in bin [0.0, 0.1], 2 badly miscalibrated samples in bin (0.8, 0.9]
+    y_true_tail = np.array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0], dtype=float)
+    y_prob_tail = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9, 0.9], dtype=float)
+    ece_tail = compute_expected_calibration_error(y_true_tail, y_prob_tail, n_bins=10)
+    mce_tail = compute_maximum_calibration_error(y_true_tail, y_prob_tail, n_bins=10)
+    assert np.isclose(ece_tail, 0.18)
+    assert np.isclose(mce_tail, 0.9)
+    assert mce_tail > ece_tail
+
+    with pytest.raises(ValueError, match="n_bins"):
+        compute_maximum_calibration_error(np.array([0, 1]), np.array([0.1, 0.9]), n_bins=0)
+
+    with pytest.raises(ValueError, match="n_bins"):
+        compute_maximum_calibration_error(np.array([0, 1]), np.array([0.1, 0.9]), n_bins=True)
+
+    with pytest.raises(ValueError, match=r"\[0, 1\]"):
+        compute_maximum_calibration_error(np.array([0, 1]), np.array([0.2, 1.1]))
 
 
 def test_expected_calibration_error_input_validation() -> None:
@@ -117,6 +142,8 @@ def test_model_benchmark_produces_valid_auc_brier_and_ece() -> None:
     assert scores[0].roc_auc > 0.70
     assert 0.0 < scores[0].brier_score < 0.25
     assert 0.0 <= scores[0].ece < 0.25
+    assert 0.0 <= scores[0].mce <= 1.0
+    assert scores[0].mce >= scores[0].ece
     assert abs(scores[0].calibration_intercept) < 0.5
     assert 0.5 < scores[0].calibration_slope < 1.5
     assert len(roc_data) == 3
@@ -242,6 +269,7 @@ def test_write_benchmark_csv_exports(tmp_path: Path) -> None:
             pr_auc=0.4767,
             brier_score=0.0739,
             ece=0.0131,
+            mce=0.0684,
             calibration_intercept=-0.054,
             calibration_slope=0.9609,
         )
@@ -255,6 +283,7 @@ def test_write_benchmark_csv_exports(tmp_path: Path) -> None:
             "pr_auc",
             "brier_score",
             "ece",
+            "mce",
             "calibration_intercept",
             "calibration_slope",
         ]
