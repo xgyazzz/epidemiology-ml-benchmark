@@ -24,7 +24,12 @@ from epi_ml_benchmark.imputation import ImputationScore, benchmark_imputers
 from epi_ml_benchmark.modeling import ModelScore, benchmark_models
 
 
-def _plot_imputation(scores: list[ImputationScore], out_path: Path) -> None:
+def _plot_imputation(
+    scores: list[ImputationScore],
+    out_path: Path,
+    n_samples: int = 2000,
+    missing_rate: float = 0.15,
+) -> None:
     methods = [s.method for s in scores]
     rmses = [s.overall_rmse for s in scores]
 
@@ -32,7 +37,9 @@ def _plot_imputation(scores: list[ImputationScore], out_path: Path) -> None:
     colors = ["#2563eb", "#0ea5e9", "#94a3b8"][: len(methods)]
     bars = ax.bar(methods, rmses, color=colors, width=0.55)
     ax.set_ylabel("Standardized RMSE (lower is better)")
-    ax.set_title("MAR Missing-Data Imputation Accuracy (n=2,000, 15% missing)")
+    ax.set_title(
+        f"MAR Missing-Data Imputation Accuracy (n={n_samples:,}, {missing_rate * 100:g}% missing)"
+    )
     ax.set_ylim(0, max(rmses) * 1.2)
     ax.grid(axis="y", linestyle="--", alpha=0.4)
     for bar, val in zip(bars, rmses, strict=True):
@@ -172,7 +179,12 @@ def run_all(
         best_imputed_df, n_splits=5, seed=seed
     )
 
-    _plot_imputation(imputation_scores, output_dir / "imputation_rmse.png")
+    _plot_imputation(
+        imputation_scores,
+        output_dir / "imputation_rmse.png",
+        n_samples=n_samples,
+        missing_rate=missing_rate,
+    )
     _plot_roc(roc_data, output_dir / "roc_curves.png")
     _plot_calibration(calibration_data, output_dir / "calibration_curve.png")
     _plot_importance(importance, model_scores[0].model_name, output_dir / "feature_importance.png")

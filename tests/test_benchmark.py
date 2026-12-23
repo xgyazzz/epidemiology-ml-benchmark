@@ -216,6 +216,20 @@ def test_benchmark_imputers_edge_cases() -> None:
     with pytest.raises(ValueError, match="at least one missing entry"):
         benchmark_imputers(df, df, zero_flags, seed=42)
 
+    with pytest.raises(ValueError, match="must not be empty"):
+        benchmark_imputers(df.iloc[0:0], df.iloc[0:0], zero_flags.iloc[0:0], seed=42)
+
+    with pytest.raises(ValueError, match="required columns"):
+        benchmark_imputers(df.drop(columns=["hba1c"]), df, zero_flags, seed=42)
+
+    with pytest.raises(ValueError, match="identical indices"):
+        benchmark_imputers(df, df.reset_index(drop=True).iloc[:-1], zero_flags, seed=42)
+
+    dirty_true = df.copy()
+    dirty_true.loc[dirty_true.index[0], "bmi"] = np.nan
+    with pytest.raises(ValueError, match="must not contain missing values"):
+        benchmark_imputers(dirty_true, df, zero_flags, seed=42)
+
     # Single column masked while other IMPUTE_COLUMNS have zero missing entries
     single_col_masked = df.copy()
     single_col_flags = zero_flags.copy()
@@ -227,6 +241,46 @@ def test_benchmark_imputers_edge_cases() -> None:
     for score in scores:
         assert score.per_column_rmse["bmi"] == 0.0
         assert score.per_column_rmse["hba1c"] > 0.0
+
+    # 100% missingness (all-NaN imputed columns) should complete cleanly without dropping features
+    all_masked, all_flags = introduce_mar_missingness(df, missing_rate=1.0, seed=42)
+    all_scores, all_imputed = benchmark_imputers(df, all_masked, all_flags, seed=42)
+    assert len(all_scores) == 3
+    for score in all_scores:
+        assert np.isfinite(score.overall_rmse)
+        assert np.isfinite(score.overall_mae)
+        imputed_df = all_imputed[score.method]
+        assert list(imputed_df.columns) == list(df.columns)
+        assert not imputed_df[IMPUTE_COLUMNS].isna().any().any()
+
+
+def test_benchmark_models_input_validation() -> None:
+    df = generate_synthetic_cohort(n_samples=60, seed=7)
+
+    with pytest.raises(ValueError, match="integer >= 2"):
+        benchmark_models(df, n_splits=1, seed=7)
+
+    with pytest.raises(ValueError, match="integer >= 2"):
+        benchmark_models(df, n_splits=True, seed=7)
+
+    with pytest.raises(ValueError, match="must not be empty"):
+        benchmark_models(df.iloc[0:0], n_splits=2, seed=7)
+
+    with pytest.raises(ValueError, match="required columns"):
+        benchmark_models(df.drop(columns=["hba1c"]), n_splits=2, seed=7)
+
+    masked, _ = introduce_mar_missingness(df, missing_rate=0.2, seed=7)
+    with pytest.raises(ValueError, match="must not contain missing values"):
+        benchmark_models(masked, n_splits=2, seed=7)
+
+    single_class = df.copy()
+    single_class[TARGET_COLUMN] = 0
+    with pytest.raises(ValueError, match="both binary classes"):
+        benchmark_models(single_class, n_splits=2, seed=7)
+
+    minority_count = int(min((df[TARGET_COLUMN] == 0).sum(), (df[TARGET_COLUMN] == 1).sum()))
+    with pytest.raises(ValueError, match="minority class count"):
+        benchmark_models(df, n_splits=minority_count + 1, seed=7)
 
 
 def test_write_benchmark_csv_exports(tmp_path: Path) -> None:
