@@ -157,8 +157,31 @@ def benchmark_models(
     dict[str, float],
 ]:
     """Compare Logistic Regression, Random Forest, and HistGradientBoosting via CV."""
+    if isinstance(n_splits, bool) or not isinstance(n_splits, int | np.integer) or n_splits < 2:
+        raise ValueError("n_splits must be an integer >= 2.")
+    if df.empty:
+        raise ValueError("df must not be empty.")
+
+    required_cols = [*FEATURE_COLUMNS, TARGET_COLUMN]
+    missing_cols = sorted(set(required_cols) - set(df.columns))
+    if missing_cols:
+        raise ValueError(f"df is missing required columns: {', '.join(missing_cols)}")
+
     x_data = df[FEATURE_COLUMNS]
+    if x_data.isna().any().any():
+        raise ValueError("Feature columns must not contain missing values before modeling.")
+
     y_data = df[TARGET_COLUMN].to_numpy()
+    y_arr = np.asarray(y_data, dtype=float)
+    if not np.all(np.isfinite(y_arr)) or set(np.unique(y_arr).tolist()) != {0.0, 1.0}:
+        raise ValueError("Target column must contain both binary classes (0 and 1).")
+
+    min_class_count = int(min(np.sum(y_arr == 0.0), np.sum(y_arr == 1.0)))
+    n_splits_int = int(n_splits)
+    if n_splits_int > min_class_count:
+        raise ValueError(
+            f"n_splits ({n_splits_int}) cannot exceed the minority class count ({min_class_count})."
+        )
 
     models: dict[str, object] = {
         "Logistic Regression": Pipeline(
@@ -183,7 +206,7 @@ def benchmark_models(
         ),
     }
 
-    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    skf = StratifiedKFold(n_splits=n_splits_int, shuffle=True, random_state=seed)
     scores: list[ModelScore] = []
     roc_data: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}
     calibration_data: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}

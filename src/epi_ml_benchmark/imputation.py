@@ -27,6 +27,36 @@ class ImputationScore:
         return asdict(self)
 
 
+def _validate_imputation_inputs(
+    true_df: pd.DataFrame,
+    masked_df: pd.DataFrame,
+    mask_flags: pd.DataFrame,
+) -> None:
+    """Validate shapes, columns, indices, and missingness flags before imputation."""
+    if true_df.empty or masked_df.empty or mask_flags.empty:
+        raise ValueError("true_df, masked_df, and mask_flags must not be empty.")
+
+    for name, frame, required in (
+        ("true_df", true_df, FEATURE_COLUMNS),
+        ("masked_df", masked_df, FEATURE_COLUMNS),
+        ("mask_flags", mask_flags, IMPUTE_COLUMNS),
+    ):
+        missing_cols = sorted(set(required) - set(frame.columns))
+        if missing_cols:
+            raise ValueError(f"{name} is missing required columns: {', '.join(missing_cols)}")
+
+    if not (true_df.index.equals(masked_df.index) and true_df.index.equals(mask_flags.index)):
+        raise ValueError("true_df, masked_df, and mask_flags must share identical indices.")
+
+    if true_df[FEATURE_COLUMNS].isna().any().any():
+        raise ValueError("true_df must not contain missing values in feature columns.")
+
+    if not any(bool(mask_flags[col].any()) for col in IMPUTE_COLUMNS):
+        raise ValueError(
+            "mask_flags must contain at least one missing entry to evaluate imputation."
+        )
+
+
 def benchmark_imputers(
     true_df: pd.DataFrame,
     masked_df: pd.DataFrame,
@@ -34,10 +64,7 @@ def benchmark_imputers(
     seed: int = 42,
 ) -> tuple[list[ImputationScore], dict[str, pd.DataFrame]]:
     """Evaluate Median, KNN, and MICE (IterativeImputer) on MAR-masked clinical columns."""
-    if not any(bool(mask_flags[col].any()) for col in IMPUTE_COLUMNS):
-        raise ValueError(
-            "mask_flags must contain at least one missing entry to evaluate imputation."
-        )
+    _validate_imputation_inputs(true_df, masked_df, mask_flags)
 
     scaler = StandardScaler()
     true_features = true_df[FEATURE_COLUMNS].copy()
@@ -52,20 +79,23 @@ def benchmark_imputers(
     )
 
     imputers = {
-        "Median": SimpleImputer(strategy="median"),
-        "KNN (k=7)": KNNImputer(n_neighbors=7, weights="distance"),
-        "MICE (Iterative)": IterativeImputer(max_iter=15, random_state=seed),
+        "Median": SimpleImputer(strategy="median", keep_empty_features=True),
+        "KNN (k=7)": KNNImputer(n_neighbors=7, weights="distance", keep_empty_features=True),
+        "MICE (Iterative)": IterativeImputer(
+            max_iter=15, random_state=seed, keep_empty_features=True
+        ),
     }
 
     scores: list[ImputationScore] = []
     imputed_datasets: dict[str, pd.DataFrame] = {}
 
+    # Compute column statistics once; fall back safely when a column is all-NaN or single-valued.
+    col_means = masked_features.mean().fillna(0.0)
+    col_stds = masked_features.std().replace(0, 1.0).fillna(1.0)
+    standardized_masked = (masked_features - col_means) / col_stds
+
     for name, imputer in imputers.items():
         # Standardize before distance/regression-based imputation, then inverse-transform.
-        col_means = masked_features.mean()
-        col_stds = masked_features.std().replace(0, 1.0)
-        standardized_masked = (masked_features - col_means) / col_stds
-
         imputed_std = pd.DataFrame(
             imputer.fit_transform(standardized_masked),
             columns=FEATURE_COLUMNS,
