@@ -18,6 +18,7 @@ from epi_ml_benchmark.imputation import ImputationScore, benchmark_imputers
 from epi_ml_benchmark.modeling import (
     ModelScore,
     benchmark_models,
+    compute_brier_skill_score,
     compute_calibration_slope_intercept,
     compute_expected_calibration_error,
     compute_maximum_calibration_error,
@@ -85,6 +86,28 @@ def test_maximum_calibration_error_and_input_validation() -> None:
         compute_maximum_calibration_error(np.array([0, 1]), np.array([0.2, 1.1]))
 
 
+def test_brier_skill_score_and_input_validation() -> None:
+    y_true = np.array([0, 0, 0, 1], dtype=float)
+    assert np.isclose(
+        compute_brier_skill_score(y_true, np.array([0.0, 0.0, 0.0, 1.0])),
+        1.0,
+    )
+    assert np.isclose(
+        compute_brier_skill_score(y_true, np.full(4, 0.25)),
+        0.0,
+    )
+    assert compute_brier_skill_score(y_true, np.array([0.9, 0.9, 0.9, 0.1])) < 0.0
+
+    with pytest.raises(ValueError, match="both binary classes"):
+        compute_brier_skill_score(np.array([0, 0, 0]), np.array([0.1, 0.2, 0.3]))
+
+    with pytest.raises(ValueError, match="same length"):
+        compute_brier_skill_score(np.array([0, 1]), np.array([0.5]))
+
+    with pytest.raises(ValueError, match=r"\[0, 1\]"):
+        compute_brier_skill_score(np.array([0, 1]), np.array([-0.1, 0.9]))
+
+
 def test_expected_calibration_error_input_validation() -> None:
     with pytest.raises(ValueError, match="n_bins"):
         compute_expected_calibration_error(np.array([0, 1]), np.array([0.1, 0.9]), n_bins=0)
@@ -141,6 +164,7 @@ def test_model_benchmark_produces_valid_auc_brier_and_ece() -> None:
     assert len(scores) == 3
     assert scores[0].roc_auc > 0.70
     assert 0.0 < scores[0].brier_score < 0.25
+    assert 0.0 < scores[0].brier_skill_score < 1.0
     assert 0.0 <= scores[0].ece < 0.25
     assert 0.0 <= scores[0].mce <= 1.0
     assert scores[0].mce >= scores[0].ece
@@ -322,6 +346,7 @@ def test_write_benchmark_csv_exports(tmp_path: Path) -> None:
             roc_auc=0.8575,
             pr_auc=0.4767,
             brier_score=0.0739,
+            brier_skill_score=0.2452,
             ece=0.0131,
             mce=0.0684,
             calibration_intercept=-0.054,
@@ -336,6 +361,7 @@ def test_write_benchmark_csv_exports(tmp_path: Path) -> None:
             "roc_auc",
             "pr_auc",
             "brier_score",
+            "brier_skill_score",
             "ece",
             "mce",
             "calibration_intercept",

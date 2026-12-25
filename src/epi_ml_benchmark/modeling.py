@@ -26,6 +26,7 @@ class ModelScore:
     roc_auc: float
     pr_auc: float
     brier_score: float
+    brier_skill_score: float
     ece: float
     mce: float
     calibration_intercept: float
@@ -107,6 +108,23 @@ def compute_maximum_calibration_error(
     """Compute Maximum Calibration Error (MCE) across non-empty probability bins."""
     bin_errors, _ = _compute_calibration_bin_errors(y_true, y_prob, n_bins=n_bins)
     return float(max((gap for _, gap in bin_errors), default=0.0))
+
+
+def compute_brier_skill_score(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+) -> float:
+    """Compute Brier Skill Score (BSS) relative to a prevalence-only baseline."""
+    y_true_arr, y_prob_arr = _validate_calibration_inputs(y_true, y_prob)
+
+    unique_targets = set(np.unique(y_true_arr).tolist())
+    if unique_targets != {0.0, 1.0}:
+        raise ValueError("y_true must contain both binary classes (0 and 1).")
+
+    prevalence = float(np.mean(y_true_arr))
+    ref_brier = prevalence * (1.0 - prevalence)
+    brier = float(brier_score_loss(y_true_arr, y_prob_arr))
+    return float(1.0 - (brier / ref_brier))
 
 
 def compute_calibration_slope_intercept(
@@ -220,6 +238,7 @@ def benchmark_models(
         roc_auc = float(roc_auc_score(y_data, oof_probs))
         pr_auc = float(average_precision_score(y_data, oof_probs))
         brier = float(brier_score_loss(y_data, oof_probs))
+        bss = compute_brier_skill_score(y_data, oof_probs)
         ece = compute_expected_calibration_error(y_data, oof_probs, n_bins=10)
         mce = compute_maximum_calibration_error(y_data, oof_probs, n_bins=10)
         cal_intercept, cal_slope = compute_calibration_slope_intercept(y_data, oof_probs)
@@ -230,6 +249,7 @@ def benchmark_models(
                 roc_auc=round(roc_auc, 4),
                 pr_auc=round(pr_auc, 4),
                 brier_score=round(brier, 4),
+                brier_skill_score=round(bss, 4),
                 ece=round(ece, 4),
                 mce=round(mce, 4),
                 calibration_intercept=round(cal_intercept, 4),
